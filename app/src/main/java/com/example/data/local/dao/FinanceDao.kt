@@ -27,6 +27,9 @@ interface FinanceDao {
     @Query("SELECT * FROM accounts ORDER BY id ASC")
     fun getAllAccounts(): Flow<List<AccountEntity>>
 
+    @Query("SELECT * FROM accounts ORDER BY id ASC")
+    suspend fun getAllAccountsOnce(): List<AccountEntity>
+
     @Query("SELECT * FROM accounts WHERE id = :id LIMIT 1")
     suspend fun getAccountById(id: Long): AccountEntity?
 
@@ -62,6 +65,9 @@ interface FinanceDao {
     @Query("SELECT * FROM transactions WHERE status != 'CANCELLED' ORDER BY dateMillis DESC, id DESC LIMIT :limit")
     fun getRecentTransactions(limit: Int): Flow<List<TransactionEntity>>
 
+    @Query("SELECT * FROM transactions WHERE status != 'CANCELLED' ORDER BY dateMillis DESC, id DESC LIMIT 1")
+    suspend fun getLatestSingleTransaction(): TransactionEntity?
+
     @Query("SELECT * FROM transactions WHERE id = :id LIMIT 1")
     suspend fun getTransactionById(id: Long): TransactionEntity?
 
@@ -81,8 +87,14 @@ interface FinanceDao {
     @Query("SELECT * FROM categories ORDER BY name ASC")
     fun getAllCategories(): Flow<List<CategoryEntity>>
 
+    @Query("SELECT * FROM categories ORDER BY name ASC")
+    suspend fun getAllCategoriesOnce(): List<CategoryEntity>
+
     @Query("SELECT * FROM categories WHERE type = :type ORDER BY name ASC")
     fun getCategoriesByType(type: String): Flow<List<CategoryEntity>>
+
+    @Query("SELECT * FROM categories WHERE id = :id LIMIT 1")
+    suspend fun getCategoryById(id: Long): CategoryEntity?
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertCategory(category: CategoryEntity): Long
@@ -134,15 +146,57 @@ interface FinanceDao {
     @Query("SELECT * FROM debt_payments WHERE debtId = :debtId ORDER BY dateMillis DESC")
     fun getDebtPayments(debtId: Long): Flow<List<DebtPaymentEntity>>
 
+    @Query("SELECT * FROM transactions ORDER BY dateMillis ASC, id ASC")
+    suspend fun getAllTransactionsOnce(): List<TransactionEntity>
+
+    @Query("SELECT * FROM ledger_entries ORDER BY timestamp ASC, id ASC")
+    suspend fun getAllLedgerEntriesOnce(): List<LedgerEntryEntity>
+
+    @Query("SELECT * FROM fund_pots ORDER BY id ASC")
+    suspend fun getAllFundPotsOnce(): List<FundPotEntity>
+
+    @Query("SELECT * FROM fund_movements ORDER BY timestamp ASC, id ASC")
+    suspend fun getAllFundMovementsOnce(): List<FundMovementEntity>
+
+    @Query("SELECT * FROM debts ORDER BY createdAt ASC, id ASC")
+    suspend fun getAllDebtsOnce(): List<DebtEntity>
+
+    @Query("SELECT * FROM debt_payments ORDER BY dateMillis ASC, id ASC")
+    suspend fun getAllDebtPaymentsOnce(): List<DebtPaymentEntity>
+
     // Attachments
     @Query("SELECT * FROM transaction_attachments WHERE transactionId = :transactionId")
     fun getAttachmentsForTransaction(transactionId: Long): Flow<List<AttachmentEntity>>
 
+    @Query("SELECT * FROM transaction_attachments WHERE transactionId = :transactionId")
+    suspend fun getAttachmentsForTransactionOnce(transactionId: Long): List<AttachmentEntity>
+
     @Query("SELECT * FROM transaction_attachments ORDER BY createdAt DESC")
     fun getAllAttachments(): Flow<List<AttachmentEntity>>
 
+    @Query("SELECT * FROM transaction_attachments ORDER BY createdAt ASC")
+    suspend fun getAllAttachmentsOnce(): List<AttachmentEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAttachment(attachment: AttachmentEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAttachments(attachments: List<AttachmentEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertTransactions(transactions: List<TransactionEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertFundPots(pots: List<FundPotEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertFundMovements(movements: List<FundMovementEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertDebts(debts: List<DebtEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertDebtPayments(payments: List<DebtPaymentEntity>)
 
     @Query("DELETE FROM transaction_attachments WHERE id = :attachmentId")
     suspend fun deleteAttachment(attachmentId: String)

@@ -176,6 +176,7 @@ fun AccountsAndPotsScreen(
                 AccountCardItem(
                     accountWithBalance = accWithBal,
                     isAmountHidden = isAmountHidden,
+                    language = language,
                     onEdit = { accountToEdit = accWithBal.account },
                     onDelete = { accountToDelete = accWithBal }
                 )
@@ -1175,6 +1176,7 @@ fun AccountsAndPotsScreen(
 fun AccountCardItem(
     accountWithBalance: AccountWithBalance,
     isAmountHidden: Boolean,
+    language: String = "id",
     onEdit: () -> Unit,
     onDelete: () -> Unit
 ) {
@@ -1214,13 +1216,13 @@ fun AccountCardItem(
                 Spacer(modifier = Modifier.width(14.dp))
                 Column {
                     Text(
-                        text = accountWithBalance.account.name,
+                        text = AppStrings.accountName(language, accountWithBalance.account.name),
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
                         color = dynamicTheme.textPrimary
                     )
                     Text(
-                        text = if (accountWithBalance.account.type == "CASH") "Tunai" else if (accountWithBalance.account.type == "EWALLET") "E-Wallet" else "Bank",
+                        text = AppStrings.accountType(language, accountWithBalance.account.type),
                         style = MaterialTheme.typography.labelSmall,
                         color = dynamicTheme.textSecondary
                     )

@@ -46,10 +46,13 @@ import androidx.compose.material.icons.filled.Wallpaper
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
@@ -131,6 +134,41 @@ fun DebtsAndMoreScreen(
     var showEditProfileDialog by remember { mutableStateOf(false) }
     var showSetPasswordDialog by remember { mutableStateOf(false) }
     var showThemeColorWheelDialog by remember { mutableStateOf(false) }
+
+    var isProcessingBackup by remember { mutableStateOf(false) }
+    var isProcessingRestore by remember { mutableStateOf(false) }
+    var pendingRestoreUri by remember { mutableStateOf<Uri?>(null) }
+    var showRestoreConfirmDialog by remember { mutableStateOf(false) }
+
+    val createBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/zip")
+    ) { uri: Uri? ->
+        if (uri != null) {
+            scope.launch {
+                isProcessingBackup = true
+                try {
+                    val res = viewModel.exportFullBackup(uri)
+                    if (res.isSuccess) {
+                        Toast.makeText(context, AppStrings.backupSuccess(language), Toast.LENGTH_LONG).show()
+                    } else {
+                        val err = res.exceptionOrNull()?.message ?: "Error"
+                        Toast.makeText(context, "Backup failed: $err", Toast.LENGTH_SHORT).show()
+                    }
+                } finally {
+                    isProcessingBackup = false
+                }
+            }
+        }
+    }
+
+    val openRestoreLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            pendingRestoreUri = uri
+            showRestoreConfirmDialog = true
+        }
+    }
 
     val filteredDebts = debts.filter { it.type == selectedDebtType }
 
@@ -315,6 +353,7 @@ fun DebtsAndMoreScreen(
                 DebtCardItem(
                     debt = debt,
                     isAmountHidden = isAmountHidden,
+                    language = language,
                     onPay = { debtToPay = debt },
                     onDelete = { debtToDelete = debt }
                 )
@@ -564,7 +603,7 @@ fun DebtsAndMoreScreen(
                         Spacer(modifier = Modifier.width(12.dp))
                         Column {
                             Text(
-                                text = if (language == "en") "Backup Data (JSON)" else "Cadangkan Data (JSON)",
+                                text = AppStrings.backupDataTitle(language),
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = dynamicTheme.textPrimary
@@ -574,19 +613,59 @@ fun DebtsAndMoreScreen(
 
                     Spacer(modifier = Modifier.height(14.dp))
 
-                    Button(
-                        onClick = {
-                            scope.launch {
-                                val json = viewModel.exportDataJson()
-                                clipboardManager.setText(AnnotatedString(json))
-                                Toast.makeText(context, "Data cadangan berhasil disalin", Toast.LENGTH_SHORT).show()
-                            }
-                        },
-                        colors = ButtonDefaults.buttonColors(containerColor = dynamicTheme.accent),
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth()
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Text(if (language == "en") "Export to Clipboard" else "Salin Cadangan JSON", color = dynamicTheme.onAccent)
+                        Button(
+                            onClick = {
+                                val dateStr = java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.getDefault()).format(java.util.Date())
+                                createBackupLauncher.launch("Sangu_Backup_$dateStr.zip")
+                            },
+                            enabled = !isProcessingBackup && !isProcessingRestore,
+                            colors = ButtonDefaults.buttonColors(containerColor = dynamicTheme.accent),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            if (isProcessingBackup) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(14.dp),
+                                    color = dynamicTheme.onAccent,
+                                    strokeWidth = 2.dp
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                            }
+                            Text(
+                                text = AppStrings.exportBackup(language),
+                                color = dynamicTheme.onAccent,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+
+                        OutlinedButton(
+                            onClick = {
+                                openRestoreLauncher.launch(arrayOf("application/zip", "application/octet-stream", "*/*"))
+                            },
+                            enabled = !isProcessingBackup && !isProcessingRestore,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            if (isProcessingRestore) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(14.dp),
+                                    color = dynamicTheme.accent,
+                                    strokeWidth = 2.dp
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                            }
+                            Text(
+                                text = AppStrings.importBackup(language),
+                                color = dynamicTheme.accent,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                     }
                 }
             }
@@ -769,6 +848,82 @@ fun DebtsAndMoreScreen(
         )
     }
 
+    // Modal Konfirmasi Pulihkan Seluruh Data dari Berkas Cadangan
+    if (showRestoreConfirmDialog && pendingRestoreUri != null) {
+        AlertDialog(
+            onDismissRequest = {
+                showRestoreConfirmDialog = false
+                pendingRestoreUri = null
+            },
+            containerColor = dynamicTheme.surface,
+            titleContentColor = dynamicTheme.textPrimary,
+            textContentColor = dynamicTheme.textSecondary,
+            shape = RoundedCornerShape(20.dp),
+            title = {
+                Text(
+                    text = AppStrings.restoreConfirmTitle(language),
+                    fontWeight = FontWeight.Bold,
+                    color = dynamicTheme.textPrimary
+                )
+            },
+            text = {
+                Text(
+                    text = AppStrings.restoreConfirmDesc(language),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = dynamicTheme.textSecondary
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val uriToRestore = pendingRestoreUri
+                        showRestoreConfirmDialog = false
+                        pendingRestoreUri = null
+                        if (uriToRestore != null) {
+                            scope.launch {
+                                isProcessingRestore = true
+                                try {
+                                    val res = viewModel.importFullBackup(uriToRestore)
+                                    if (res.isSuccess) {
+                                        val stats = res.getOrThrow()
+                                        val summary = if (language == "en") {
+                                            "${stats.transactionCount} transactions, ${stats.accountCount} wallets, ${stats.potCount} pots, ${stats.debtCount} debts, and ${stats.photoCount} photos restored."
+                                        } else {
+                                            "${stats.transactionCount} transaksi, ${stats.accountCount} dompet, ${stats.potCount} pos, ${stats.debtCount} utang, dan ${stats.photoCount} foto berhasil dipulihkan."
+                                        }
+                                        Toast.makeText(context, AppStrings.restoreSuccess(language, summary), Toast.LENGTH_LONG).show()
+                                    } else {
+                                        val err = res.exceptionOrNull()?.message ?: "File corrupted"
+                                        Toast.makeText(context, AppStrings.restoreFailed(language, err), Toast.LENGTH_SHORT).show()
+                                    }
+                                } finally {
+                                    isProcessingRestore = false
+                                }
+                            }
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = dynamicTheme.accent),
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Text(
+                        text = if (language == "en") "Proceed" else "Lanjutkan",
+                        color = dynamicTheme.onAccent
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        showRestoreConfirmDialog = false
+                        pendingRestoreUri = null
+                    }
+                ) {
+                    Text(AppStrings.cancel(language), color = dynamicTheme.textSecondary)
+                }
+            }
+        )
+    }
+
     // Modal Pengaturan Roda Warna, Saturasi, Kecerahan, & Palet Pilihan
     if (showThemeColorWheelDialog) {
         ThemeColorWheelDialog(
@@ -799,13 +954,13 @@ fun DebtsAndMoreScreen(
             containerColor = dynamicTheme.surface,
             titleContentColor = dynamicTheme.textPrimary,
             textContentColor = dynamicTheme.textSecondary,
-            title = { Text(if (selectedDebtType == "UTANG") "Catat Utang Baru" else "Catat Piutang Baru", fontWeight = FontWeight.Bold) },
+            title = { Text(if (selectedDebtType == "UTANG") AppStrings.recordNewDebt(language) else AppStrings.recordNewReceivable(language), fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedTextField(
                         value = personName,
                         onValueChange = { personName = it },
-                        label = { Text(if (language == "en") "Person / Entity Name" else "Nama Teman / Pihak Terkait") },
+                        label = { Text(AppStrings.personNameLabel(language)) },
                         modifier = Modifier.fillMaxWidth(),
                         colors = themedTextFieldColors(),
                         shape = RoundedCornerShape(12.dp)
@@ -814,7 +969,7 @@ fun DebtsAndMoreScreen(
                     OutlinedTextField(
                         value = debtAmountText,
                         onValueChange = { if (it.all { char -> char.isDigit() }) debtAmountText = it },
-                        label = { Text(if (language == "en") "Amount (Rp)" else "Nominal Pokok (Rp)") },
+                        label = { Text(AppStrings.principalAmountLabel(language)) },
                         modifier = Modifier.fillMaxWidth(),
                         colors = themedTextFieldColors(),
                         visualTransformation = ThousandsSeparatorVisualTransformation(),
@@ -825,7 +980,7 @@ fun DebtsAndMoreScreen(
                     OutlinedTextField(
                         value = debtNotes,
                         onValueChange = { debtNotes = it },
-                        label = { Text(if (language == "en") "Notes (Optional)" else "Catatan (Opsional)") },
+                        label = { Text(AppStrings.notesOptional(language)) },
                         modifier = Modifier.fillMaxWidth(),
                         colors = themedTextFieldColors(),
                         shape = RoundedCornerShape(12.dp)
@@ -845,7 +1000,7 @@ fun DebtsAndMoreScreen(
                                 notes = debtNotes.ifBlank { null },
                                 onSuccess = {
                                     showAddDebtDialog = false
-                                    Toast.makeText(context, "Catatan tersimpan", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, AppStrings.debtRecordSaved(language), Toast.LENGTH_SHORT).show()
                                 }
                             )
                         }
@@ -868,7 +1023,7 @@ fun DebtsAndMoreScreen(
         var payAmountText by remember { mutableStateOf((debt.amount - debt.paidAmount).toString()) }
         var selectedAccountId by remember { mutableStateOf(accounts.firstOrNull()?.account?.id ?: 1L) }
 
-        val actionTitle = if (debt.type == "UTANG") "Bayar Utang: ${debt.personName}" else "Terima Piutang: ${debt.personName}"
+        val actionTitle = if (debt.type == "UTANG") AppStrings.payDebtTitle(language, debt.personName) else AppStrings.receivePaymentTitle(language, debt.personName)
 
         AlertDialog(
             onDismissRequest = { debtToPay = null },
@@ -879,7 +1034,7 @@ fun DebtsAndMoreScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = if (debt.type == "UTANG") "Pilih Akun Sumber:" else "Pilih Akun Penerima:",
+                        text = if (debt.type == "UTANG") AppStrings.selectSourceWallet(language) else AppStrings.selectReceivingWallet(language),
                         style = MaterialTheme.typography.bodySmall,
                         color = dynamicTheme.textSecondary
                     )
@@ -905,7 +1060,7 @@ fun DebtsAndMoreScreen(
                     OutlinedTextField(
                         value = payAmountText,
                         onValueChange = { if (it.all { char -> char.isDigit() }) payAmountText = it },
-                        label = { Text("Nominal Pelunasan (Rp)") },
+                        label = { Text(AppStrings.settlementAmount(language)) },
                         modifier = Modifier.fillMaxWidth(),
                         colors = themedTextFieldColors(),
                         visualTransformation = ThousandsSeparatorVisualTransformation(),
@@ -927,7 +1082,7 @@ fun DebtsAndMoreScreen(
                                 notes = "Pelunasan: ${debt.personName}",
                                 onSuccess = {
                                     debtToPay = null
-                                    Toast.makeText(context, "Pelunasan berhasil dicatat", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, AppStrings.debtPaymentRecorded(language), Toast.LENGTH_SHORT).show()
                                 }
                             )
                         }
@@ -952,8 +1107,8 @@ fun DebtsAndMoreScreen(
             containerColor = dynamicTheme.surface,
             titleContentColor = dynamicTheme.textPrimary,
             textContentColor = dynamicTheme.textSecondary,
-            title = { Text("Hapus Catatan?", fontWeight = FontWeight.Bold) },
-            text = { Text("Hapus catatan utang/piutang '${debt.personName}' sebesar ${formatRupiah(debt.amount)}?", color = dynamicTheme.textSecondary) },
+            title = { Text(AppStrings.deleteRecordTitle(language), fontWeight = FontWeight.Bold) },
+            text = { Text(AppStrings.deleteRecordConfirm(language, debt.personName, formatRupiah(debt.amount)), color = dynamicTheme.textSecondary) },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -977,6 +1132,7 @@ fun DebtsAndMoreScreen(
 fun DebtCardItem(
     debt: DebtEntity,
     isAmountHidden: Boolean,
+    language: String = "id",
     onPay: () -> Unit,
     onDelete: () -> Unit
 ) {
@@ -1020,7 +1176,7 @@ fun DebtCardItem(
                             color = dynamicTheme.textPrimary
                         )
                         Text(
-                            text = if (debt.type == "UTANG") "Utang ke ${debt.personName}" else "Piutang dari ${debt.personName}",
+                            text = if (debt.type == "UTANG") AppStrings.debtTo(language, debt.personName) else AppStrings.receivableFrom(language, debt.personName),
                             style = MaterialTheme.typography.labelSmall,
                             color = dynamicTheme.textSecondary
                         )
@@ -1033,7 +1189,7 @@ fun DebtCardItem(
                 ) {
                     Icon(
                         imageVector = Icons.Default.DeleteOutline,
-                        contentDescription = "Hapus",
+                        contentDescription = AppStrings.delete(language),
                         tint = ExpenseRed,
                         modifier = Modifier.size(16.dp)
                     )
@@ -1047,7 +1203,7 @@ fun DebtCardItem(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Column {
-                    Text(text = "Sisa:", style = MaterialTheme.typography.labelSmall, color = dynamicTheme.textSecondary)
+                    Text(text = AppStrings.remaining(language), style = MaterialTheme.typography.labelSmall, color = dynamicTheme.textSecondary)
                     Text(
                         text = if (isAmountHidden) "Rp •••" else formatRupiah(remaining),
                         style = MaterialTheme.typography.titleMedium,
@@ -1066,7 +1222,7 @@ fun DebtCardItem(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = if (debt.type == "UTANG") "Bayar" else "Terima",
+                            text = if (debt.type == "UTANG") AppStrings.pay(language) else AppStrings.receive(language),
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
                             color = dynamicTheme.accent

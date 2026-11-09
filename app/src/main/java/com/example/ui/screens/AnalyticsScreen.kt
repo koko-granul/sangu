@@ -204,7 +204,7 @@ fun AnalyticsScreen(
                             Text(if (language == "en") "Daily Average" else "Rata-rata / Hari", style = MaterialTheme.typography.bodySmall, color = dynamicTheme.textSecondary)
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
-                                text = if (isAmountHidden) "Rp •••" else "${formatRupiah(cashFlow.dailyAverageExpense)}/hari",
+                                text = if (isAmountHidden) "Rp •••" else "${formatRupiah(cashFlow.dailyAverageExpense)}${if (language == "en") "/day" else "/hari"}",
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = dynamicTheme.textPrimary
@@ -238,7 +238,11 @@ fun AnalyticsScreen(
             }
         } else {
             items(categoryDistribution, key = { "dist_${it.categoryName}" }) { dist ->
-                CategoryDistributionRow(distribution = dist, isAmountHidden = isAmountHidden)
+                CategoryDistributionRow(
+                    distribution = dist,
+                    isAmountHidden = isAmountHidden,
+                    language = language
+                )
                 Spacer(modifier = Modifier.height(10.dp))
             }
         }
@@ -252,7 +256,8 @@ fun AnalyticsScreen(
 @Composable
 fun CategoryDistributionRow(
     distribution: CategoryDistribution,
-    isAmountHidden: Boolean
+    isAmountHidden: Boolean,
+    language: String = "id"
 ) {
     val dynamicTheme = LocalDynamicTheme.current
 
@@ -277,7 +282,7 @@ fun CategoryDistributionRow(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = distribution.categoryName,
+                        text = AppStrings.categoryName(language, distribution.categoryName),
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = dynamicTheme.textPrimary

@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -60,6 +61,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.core.i18n.AppStrings
+import com.example.data.local.entity.TransactionEntity
 import com.example.domain.model.TransactionDetail
 import com.example.ui.FinanceViewModel
 import com.example.ui.components.EmptyStateView
@@ -79,6 +81,7 @@ fun DashboardScreen(
     listState: LazyListState,
     onOpenAddTransaction: (String) -> Unit,
     onNavigateToTab: (Int) -> Unit,
+    onOpenFullHistory: () -> Unit,
     onScrollDirectionChange: (Boolean) -> Unit = {}
 ) {
     val dynamicTheme = LocalDynamicTheme.current
@@ -88,15 +91,15 @@ fun DashboardScreen(
     val userProfileUri by viewModel.settingsManager.userProfileUri.collectAsState()
 
     val accounts by viewModel.accountsWithBalances.collectAsState()
-    val transactions by viewModel.transactions.collectAsState()
+    val recentTrendTransactions by viewModel.recentTrendTransactions.collectAsState()
+    val latestTransaction by viewModel.latestTransaction.collectAsState()
     val cashFlow by viewModel.cashFlowSummary.collectAsState()
     val isAmountHidden by viewModel.isAmountHidden.collectAsState()
 
+    var selectedTransactionForDetail by remember { mutableStateOf<TransactionDetail?>(null) }
+
     val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
     val greeting = AppStrings.getGreeting(language, hour, userName)
-
-    var selectedTransactionForDetail by remember { mutableStateOf<TransactionDetail?>(null) }
-    val recentList = remember(transactions) { transactions.take(6) }
 
     LazyColumn(
         state = listState,
@@ -158,7 +161,7 @@ fun DashboardScreen(
                             .size(42.dp)
                             .clip(CircleShape)
                             .background(dynamicTheme.surfaceSecondary)
-                            .clickable { onNavigateToTab(4) },
+                            .clickable { onNavigateToTab(3) },
                         contentAlignment = Alignment.Center
                     ) {
                         if (!userProfileUri.isNullOrEmpty()) {
@@ -257,7 +260,7 @@ fun DashboardScreen(
                     // Grafik Riwayat & Tren Saldo Riil (Otomatis Flat saat saldo 0 / belum ada transaksi)
                     DashboardBalanceTrendChart(
                         totalNetWorth = cashFlow.totalNetWorth,
-                        transactions = transactions,
+                        transactions = recentTrendTransactions,
                         isAmountHidden = isAmountHidden,
                         language = language
                     )
@@ -285,12 +288,12 @@ fun DashboardScreen(
                 QuickActionButton(
                     icon = Icons.Default.Savings,
                     label = AppStrings.savingsPots(language),
-                    onClick = { onNavigateToTab(2) }
+                    onClick = { onNavigateToTab(1) }
                 )
                 QuickActionButton(
                     icon = Icons.Default.Handshake,
                     label = AppStrings.debts(language),
-                    onClick = { onNavigateToTab(4) }
+                    onClick = { onNavigateToTab(3) }
                 )
             }
         }
@@ -391,53 +394,88 @@ fun DashboardScreen(
             }
         }
 
-        // 5. Header Daftar Transaksi Terakhir
-        item {
-            Spacer(modifier = Modifier.height(24.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = AppStrings.recentTransactions(language),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = dynamicTheme.textPrimary
-                )
-                Text(
-                    text = AppStrings.viewAll(language),
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = dynamicTheme.accent,
-                    modifier = Modifier.clickable { onNavigateToTab(1) }
+        // 5. 1 Transaksi Terbaru (jika ada)
+        if (latestTransaction != null) {
+            item {
+                Spacer(modifier = Modifier.height(22.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = AppStrings.latestTransaction(language),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = dynamicTheme.textPrimary
+                    )
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+                TransactionRowItem(
+                    transaction = latestTransaction!!,
+                    isAmountHidden = isAmountHidden,
+                    onClick = { selectedTransactionForDetail = latestTransaction },
+                    onDelete = { viewModel.deleteTransaction(latestTransaction!!.id) }
                 )
             }
-            Spacer(modifier = Modifier.height(12.dp))
         }
 
-        // 6. Daftar Transaksi Terakhir
-        if (recentList.isEmpty()) {
-            item {
-                EmptyStateView(
-                    icon = Icons.Default.Receipt,
-                    title = AppStrings.noTransactions(language),
-                    description = if (language == "en") "Start recording your daily expenses and income." else "Mulai mencatat pengeluaran atau pemasukan harian Anda."
-                )
-            }
-        } else {
-            items(
-                items = recentList,
-                key = { it.id },
-                contentType = { "tx_row" }
-            ) { tx ->
-                TransactionRowItem(
-                    transaction = tx,
-                    isAmountHidden = isAmountHidden,
-                    onClick = { selectedTransactionForDetail = tx },
-                    onDelete = { viewModel.deleteTransaction(tx.id) }
-                )
-                Spacer(modifier = Modifier.height(10.dp))
+        // 6. Tombol Riwayat Transaksi (Bersih & Rapi tanpa teks deskripsi berlebih)
+        item {
+            Spacer(modifier = Modifier.height(14.dp))
+            SoftCard(
+                modifier = Modifier.fillMaxWidth(),
+                cornerRadius = 18.dp,
+                elevation = 1.dp,
+                backgroundColor = dynamicTheme.surface,
+                onClick = onOpenFullHistory
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .background(dynamicTheme.accent.copy(alpha = 0.14f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Receipt,
+                            contentDescription = AppStrings.historyButtonTitle(language),
+                            tint = dynamicTheme.accent,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.width(14.dp))
+
+                    Text(
+                        text = AppStrings.historyButtonTitle(language),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = dynamicTheme.textPrimary,
+                        modifier = Modifier.weight(1f)
+                    )
+
+                    Surface(
+                        shape = CircleShape,
+                        color = dynamicTheme.accentLight,
+                        modifier = Modifier.size(34.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Default.ChevronRight,
+                                contentDescription = AppStrings.openHistory(language),
+                                tint = dynamicTheme.onAccentLight,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
             }
         }
 
@@ -677,7 +715,7 @@ fun TransactionRowItem(
 @Composable
 fun DashboardBalanceTrendChart(
     totalNetWorth: Long,
-    transactions: List<TransactionDetail>,
+    transactions: List<TransactionEntity>,
     isAmountHidden: Boolean,
     language: String,
     modifier: Modifier = Modifier

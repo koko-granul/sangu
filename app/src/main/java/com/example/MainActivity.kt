@@ -20,6 +20,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -82,8 +83,8 @@ import com.example.ui.screens.AddTransactionSheet
 import com.example.ui.screens.AnalyticsScreen
 import com.example.ui.screens.DashboardScreen
 import com.example.ui.screens.DebtsAndMoreScreen
+import com.example.ui.screens.FullTransactionHistoryScreen
 import com.example.ui.screens.PasswordLockScreen
-import com.example.ui.screens.TransactionListScreen
 import com.example.ui.theme.LocalDynamicTheme
 import com.example.ui.theme.MyApplicationTheme
 import kotlinx.coroutines.launch
@@ -111,135 +112,26 @@ fun SanguApp(viewModel: FinanceViewModel = viewModel()) {
     val isUnlocked by viewModel.settingsManager.isUnlocked.collectAsState()
     val language by viewModel.settingsManager.language.collectAsState()
 
-    val pagerState = rememberPagerState(initialPage = 0, pageCount = { 5 })
+    // 4 Tab Utama: 0: Beranda (Dashboard), 1: Dompet & Celengan, 2: Statistik/Analisis, 3: Pengaturan & Utang
+    val pagerState = rememberPagerState(initialPage = 0, pageCount = { 4 })
     val selectedTab = pagerState.currentPage
 
+    var showFullTransactionHistory by remember { mutableStateOf(false) }
     var showAddTransactionSheet by remember { mutableStateOf(false) }
     var initialAddType by remember { mutableStateOf("EXPENSE") }
 
     val dashboardListState = rememberLazyListState()
-    val transactionListState = rememberLazyListState()
     val accountsListState = rememberLazyListState()
     val analyticsListState = rememberLazyListState()
     val moreListState = rememberLazyListState()
 
     val scope = rememberCoroutineScope()
-    val density = LocalDensity.current
-    val maxBarOffsetPx = with(density) { 110.dp.toPx() }
-    val bottomBarOffset = remember { Animatable(0f) }
 
     // Handle tombol back Android untuk kembali ke Dashboard jika sedang di halaman lain
-    if (pagerState.currentPage != 0) {
+    if (!showFullTransactionHistory && pagerState.currentPage != 0) {
         BackHandler {
             scope.launch {
                 pagerState.animateScrollToPage(0)
-                bottomBarOffset.animateTo(0f, spring(stiffness = Spring.StiffnessMediumLow))
-            }
-        }
-    }
-
-    val activeListState = when (pagerState.currentPage) {
-        0 -> dashboardListState
-        1 -> transactionListState
-        2 -> accountsListState
-        3 -> analyticsListState
-        4 -> moreListState
-        else -> null
-    }
-
-    // Periksa apakah halaman aktif benar-benar memiliki konten panjang yang melebihi 1 layar
-    val isContentScrollable by remember(activeListState) {
-        derivedStateOf {
-            val state = activeListState ?: return@derivedStateOf false
-            val layoutInfo = state.layoutInfo
-            val totalCount = layoutInfo.totalItemsCount
-            val visibleItems = layoutInfo.visibleItemsInfo
-            if (totalCount == 0 || visibleItems.isEmpty()) return@derivedStateOf false
-
-            // Jika jumlah item terlihat kurang dari total item, pasti ada lanjutan konten di bawah
-            if (visibleItems.size < totalCount) {
-                true
-            } else {
-                // Semua item termuat di layar. Cek apakah bagian bawah item terakhir melebihi viewport
-                val first = visibleItems.first()
-                val last = visibleItems.last()
-                val contentHeight = (last.offset + last.size) - first.offset
-                val viewportHeight = layoutInfo.viewportEndOffset - layoutInfo.viewportStartOffset
-                contentHeight > (viewportHeight - 20)
-            }
-        }
-    }
-
-    // Pada halaman non-scroll atau saat berpindah tab,
-    // widget bottom dock wajib tetap diam & tampil di layar (animasi sembunyi disable)
-    LaunchedEffect(isContentScrollable, pagerState.currentPage) {
-        if (!isContentScrollable) {
-            bottomBarOffset.snapTo(0f)
-        }
-    }
-
-    // Nested scroll connection:
-    // 1. Kecepatan gerak widget 100% persis mengikuti kecepatan usapan jari (1:1 displacement)
-    //    Tidak ada delay (tidak gerak telat) dan tidak ada animasi paksaan (tidak lari lebih cepat)
-    // 2. Pada halaman non-scroll, gerakan animasi sembunyi di-disable total
-    val nestedScrollConnection = remember(activeListState, isContentScrollable) {
-        object : NestedScrollConnection {
-            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                // Non-scroll page: disable animasi total
-                if (!isContentScrollable) {
-                    if (bottomBarOffset.value != 0f) {
-                        scope.launch { bottomBarOffset.snapTo(0f) }
-                    }
-                    return Offset.Zero
-                }
-
-                val delta = available.y
-                val state = activeListState
-
-                // Usap ke atas (delta < 0, konten scroll ke bawah untuk melihat lanjutan):
-                // Widget bergeser ke bawah persis sejarak usapan jari tangan
-                if (delta < 0f && (state?.canScrollForward == true)) {
-                    val target = (bottomBarOffset.value - delta).coerceIn(0f, maxBarOffsetPx)
-                    scope.launch { bottomBarOffset.snapTo(target) }
-                }
-                // Usap ke bawah (delta > 0, scroll ke atas):
-                // Widget langsung naik kembali ke layar mengikuti tangan
-                else if (delta > 0f) {
-                    val target = (bottomBarOffset.value - delta).coerceIn(0f, maxBarOffsetPx)
-                    scope.launch { bottomBarOffset.snapTo(target) }
-                }
-                return Offset.Zero
-            }
-
-            override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
-                if (!isContentScrollable) {
-                    bottomBarOffset.animateTo(0f)
-                    return Velocity.Zero
-                }
-                val vy = consumed.y
-                // Usapan cepat ke atas: sembunyikan dengan spring alami
-                if (vy < -350f && (activeListState?.canScrollForward == true)) {
-                    bottomBarOffset.animateTo(
-                        targetValue = maxBarOffsetPx,
-                        animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)
-                    )
-                }
-                // Usapan cepat ke bawah: munculkan kembali
-                else if (vy > 350f || activeListState?.canScrollForward == false) {
-                    bottomBarOffset.animateTo(
-                        targetValue = 0f,
-                        animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)
-                    )
-                }
-                // Dilepas perlahan di tengah: lengkapi ke posisi terdekat
-                else {
-                    val target = if (bottomBarOffset.value > maxBarOffsetPx * 0.45f) maxBarOffsetPx else 0f
-                    bottomBarOffset.animateTo(
-                        targetValue = target,
-                        animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)
-                    )
-                }
-                return Velocity.Zero
             }
         }
     }
@@ -252,17 +144,30 @@ fun SanguApp(viewModel: FinanceViewModel = viewModel()) {
         // Konten Layar Utama atau Lock Screen
         if (isPasswordLockEnabled && !isUnlocked) {
             PasswordLockScreen(viewModel = viewModel)
+        } else if (showFullTransactionHistory) {
+            // Halaman Riwayat Transaksi Lengkap Terisolasi: Layar lain unmounted untuk membebaskan memori
+            FullTransactionHistoryScreen(
+                viewModel = viewModel,
+                onBack = { showFullTransactionHistory = false }
+            )
         } else {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .statusBarsPadding()
-                    .nestedScroll(nestedScrollConnection)
             ) {
-                // Perpindahan halaman tab bisa melalui gesture usap (swipe) horizontal maupun tap dock
+                // Perpindahan 4 halaman tab utama melalui gesture usap (swipe) horizontal natural & responsif
                 HorizontalPager(
                     state = pagerState,
-                    modifier = Modifier.fillMaxSize()
+                    modifier = Modifier.fillMaxSize(),
+                    beyondViewportPageCount = 1,
+                    flingBehavior = PagerDefaults.flingBehavior(
+                        state = pagerState,
+                        snapAnimationSpec = spring(
+                            stiffness = Spring.StiffnessMediumLow,
+                            dampingRatio = Spring.DampingRatioNoBouncy
+                        )
+                    )
                 ) { page ->
                     when (page) {
                         0 -> DashboardScreen(
@@ -275,40 +180,34 @@ fun SanguApp(viewModel: FinanceViewModel = viewModel()) {
                             onNavigateToTab = { targetTab ->
                                 scope.launch {
                                     pagerState.animateScrollToPage(targetTab)
-                                    bottomBarOffset.animateTo(0f)
                                 }
+                            },
+                            onOpenFullHistory = {
+                                showFullTransactionHistory = true
                             }
                         )
-                        1 -> TransactionListScreen(
-                            viewModel = viewModel,
-                            listState = transactionListState
-                        )
-                        2 -> AccountsAndPotsScreen(
+                        1 -> AccountsAndPotsScreen(
                             viewModel = viewModel,
                             listState = accountsListState
                         )
-                        3 -> AnalyticsScreen(
+                        2 -> AnalyticsScreen(
                             viewModel = viewModel,
                             listState = analyticsListState
                         )
-                        4 -> DebtsAndMoreScreen(
+                        3 -> DebtsAndMoreScreen(
                             viewModel = viewModel,
                             listState = moreListState
                         )
                     }
                 }
 
-                // Floating Bottom Navigation Dock & Round Action Button (+) Bersatu dalam Satu Baris
+                // Floating Bottom Navigation Dock & Round Action Button (+)
                 Row(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
                         .navigationBarsPadding()
-                        .padding(horizontal = 14.dp, vertical = 10.dp)
-                        .graphicsLayer {
-                            translationY = bottomBarOffset.value
-                            alpha = (1f - (bottomBarOffset.value / maxBarOffsetPx) * 0.75f).coerceIn(0f, 1f)
-                        },
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
@@ -319,7 +218,6 @@ fun SanguApp(viewModel: FinanceViewModel = viewModel()) {
                         onTabSelected = { targetPage ->
                             scope.launch {
                                 pagerState.animateScrollToPage(targetPage)
-                                bottomBarOffset.animateTo(0f)
                             }
                         }
                     )
@@ -376,10 +274,9 @@ fun FloatingNavDock(
 
     val navItems = listOf(
         NavItem(0, AppStrings.tabHome(language), Icons.Default.Dashboard),
-        NavItem(1, AppStrings.tabTransactions(language), Icons.AutoMirrored.Filled.ReceiptLong),
-        NavItem(2, AppStrings.tabWallets(language), Icons.Default.AccountBalanceWallet),
-        NavItem(3, AppStrings.tabAnalytics(language), Icons.Default.BarChart),
-        NavItem(4, AppStrings.tabMore(language), Icons.Default.MoreHoriz)
+        NavItem(1, AppStrings.tabWallets(language), Icons.Default.AccountBalanceWallet),
+        NavItem(2, AppStrings.tabAnalytics(language), Icons.Default.BarChart),
+        NavItem(3, AppStrings.tabMore(language), Icons.Default.MoreHoriz)
     )
 
     Surface(

@@ -39,6 +39,25 @@ object AppStrings {
     fun viewAll(lang: String) = if (lang == "en") "View All" else "Lihat Semua"
     fun noTransactions(lang: String) = if (lang == "en") "No transactions yet" else "Belum ada transaksi"
 
+    fun historyButtonTitle(lang: String) = if (lang == "en") "Transaction History" else "Riwayat Transaksi"
+    fun historyButtonSubtitle(lang: String) = if (lang == "en") "View full history with date & category filters" else "Buka riwayat lengkap dengan filter tanggal & kategori"
+    fun latestTransaction(lang: String) = if (lang == "en") "Latest Transaction" else "Transaksi Terbaru"
+    fun openHistory(lang: String) = if (lang == "en") "Open History" else "Buka Riwayat"
+
+    fun filterThisWeek(lang: String) = if (lang == "en") "This Week" else "Minggu Ini"
+    fun filterThisMonth(lang: String) = if (lang == "en") "This Month" else "Bulan Ini"
+    fun filterLastMonth(lang: String) = if (lang == "en") "Last Month" else "Bulan Lalu"
+    fun filterPastMonths(lang: String) = if (lang == "en") "Past Months" else "Beberapa Bulan Lalu"
+    fun filterPastYears(lang: String) = if (lang == "en") "Past Years" else "Beberapa Tahun Lalu"
+    fun filterAllTime(lang: String) = if (lang == "en") "All Time" else "Semua Waktu"
+
+    fun loadingTransactions(lang: String) = if (lang == "en") "Loading transaction data..." else "Memuat data transaksi..."
+    fun searchTransactionPlaceholder(lang: String) = if (lang == "en") "Search transactions or notes..." else "Cari transaksi atau catatan..."
+    fun totalTransactionsCount(lang: String, count: Int) = if (lang == "en") "$count Transactions" else "$count Transaksi"
+    fun noTransactionsInPeriod(lang: String) = if (lang == "en") "No transactions found for this period." else "Tidak ada transaksi pada periode ini."
+    fun netCashFlow(lang: String) = if (lang == "en") "Net Flow" else "Arus Bersih"
+    fun periodSummary(lang: String) = if (lang == "en") "Period Summary" else "Ringkasan Periode"
+
     fun income(lang: String) = if (lang == "en") "Income" else "Pemasukan"
     fun expense(lang: String) = if (lang == "en") "Expense" else "Pengeluaran"
     fun all(lang: String) = if (lang == "en") "All" else "Semua"
@@ -124,22 +143,78 @@ object AppStrings {
     fun exceedsBalance(lang: String, accName: String, remaining: String) =
         if (lang == "en") "This expense exceeds $accName balance ($remaining remaining)." else "Pengeluaran ini melebihi saldo $accName (Sisa $remaining)."
 
+    fun recordNewDebt(lang: String) = if (lang == "en") "Record New Debt" else "Catat Utang Baru"
+    fun recordNewReceivable(lang: String) = if (lang == "en") "Record New Receivable" else "Catat Piutang Baru"
+    fun debtTo(lang: String, name: String) = if (lang == "en") "Debt to $name" else "Utang ke $name"
+    fun receivableFrom(lang: String, name: String) = if (lang == "en") "Receivable from $name" else "Piutang dari $name"
+    fun remaining(lang: String) = if (lang == "en") "Remaining:" else "Sisa:"
+    fun paidOff(lang: String) = if (lang == "en") "Paid Off" else "Lunas"
+    fun pay(lang: String) = if (lang == "en") "Pay" else "Bayar"
+    fun receive(lang: String) = if (lang == "en") "Receive" else "Terima"
+    fun payDebtTitle(lang: String, name: String) = if (lang == "en") "Pay Debt: $name" else "Bayar Utang: $name"
+    fun receivePaymentTitle(lang: String, name: String) = if (lang == "en") "Receive Payment: $name" else "Terima Piutang: $name"
+    fun selectSourceWallet(lang: String) = if (lang == "en") "Select Source Wallet:" else "Pilih Akun Sumber:"
+    fun selectReceivingWallet(lang: String) = if (lang == "en") "Select Receiving Wallet:" else "Pilih Akun Penerima:"
+    fun settlementAmount(lang: String) = if (lang == "en") "Settlement Amount (Rp)" else "Nominal Pelunasan (Rp)"
+    fun deleteRecordTitle(lang: String) = if (lang == "en") "Delete Record?" else "Hapus Catatan?"
+    fun deleteRecordConfirm(lang: String, name: String, amount: String) =
+        if (lang == "en") "Delete record for '$name' with amount $amount?" else "Hapus catatan utang/piutang '$name' sebesar $amount?"
+    fun debtRecordSaved(lang: String) = if (lang == "en") "Record saved successfully" else "Catatan berhasil disimpan"
+    fun debtPaymentRecorded(lang: String) = if (lang == "en") "Payment recorded successfully" else "Pelunasan berhasil dicatat"
+    fun personNameLabel(lang: String) = if (lang == "en") "Person / Entity Name" else "Nama Teman / Pihak Terkait"
+    fun principalAmountLabel(lang: String) = if (lang == "en") "Principal Amount (Rp)" else "Nominal Pokok (Rp)"
+    fun notesOptional(lang: String) = if (lang == "en") "Notes (Optional)" else "Catatan (Opsional)"
+
     fun categoryName(lang: String, rawName: String): String {
         if (lang != "en") return rawName
-        return when (rawName.trim()) {
-            "Makanan & Minuman" -> "Food & Drinks"
-            "Transportasi" -> "Transportation"
-            "Belanja" -> "Shopping"
-            "Tagihan & Utilitas", "Tagihan" -> "Bills & Utilities"
-            "Hiburan" -> "Entertainment"
-            "Kesehatan" -> "Healthcare"
-            "Pendidikan" -> "Education"
-            "Gaji" -> "Salary"
-            "Bonus" -> "Bonus"
-            "Investasi" -> "Investment"
-            "Penjualan" -> "Sales"
-            "Lainnya" -> "Other"
+        val normalized = rawName.trim().lowercase()
+        return when {
+            normalized.contains("makan") || normalized.contains("minum") || normalized.contains("food") -> "Food & Drinks"
+            normalized.contains("transport") -> "Transportation"
+            normalized.contains("belanja") || normalized.contains("shopping") -> "Daily Shopping"
+            normalized.contains("tagihan") || normalized.contains("utilitas") || normalized.contains("bills") -> "Bills & Utilities"
+            normalized.contains("hiburan") || normalized.contains("entertainment") -> "Entertainment"
+            normalized.contains("sehat") || normalized.contains("health") || normalized.contains("medis") -> "Healthcare"
+            normalized.contains("didik") || normalized.contains("school") || normalized.contains("education") -> "Education"
+            normalized.contains("gaji") || normalized.contains("salary") -> "Salary"
+            normalized.contains("bonus") || normalized.contains("hadiah") || normalized.contains("gift") -> "Bonus & Gifts"
+            normalized.contains("invest") -> "Investment"
+            normalized.contains("jual") || normalized.contains("bisnis") || normalized.contains("sales") || normalized.contains("business") -> "Business & Sales"
+            normalized.contains("tanpa kategori") || normalized.contains("uncategorized") -> "Uncategorized"
+            normalized.contains("lain") || normalized.contains("other") -> "Other"
             else -> rawName
         }
     }
+
+    fun accountType(lang: String, type: String): String {
+        return when (type.uppercase()) {
+            "CASH" -> if (lang == "en") "Cash" else "Tunai"
+            "EWALLET" -> "E-Wallet"
+            else -> if (lang == "en") "Bank" else "Bank"
+        }
+    }
+
+    fun accountName(lang: String, rawName: String): String {
+        if (lang != "en") return rawName
+        return when (rawName.trim().lowercase()) {
+            "tunai" -> "Cash"
+            "dompet utama" -> "Main Wallet"
+            else -> rawName
+        }
+    }
+
+    // Backup & Restore
+    fun backupDataTitle(lang: String) = if (lang == "en") "Backup & Restore Data" else "Cadangkan & Pulihkan Data"
+    fun exportBackup(lang: String) = if (lang == "en") "Backup Data" else "Cadangkan Data"
+    fun importBackup(lang: String) = if (lang == "en") "Restore Data" else "Pulihkan Data"
+    fun backupSuccess(lang: String) = if (lang == "en") "All data & photos backed up successfully!" else "Seluruh data dan foto berhasil dicadangkan!"
+    fun restoreSuccess(lang: String, summary: String) = if (lang == "en") "Data successfully restored!\n$summary" else "Data berhasil dipulihkan!\n$summary"
+    fun restoreFailed(lang: String, err: String) = if (lang == "en") "Failed to restore: $err" else "Gagal memulihkan: $err"
+    fun restoreConfirmTitle(lang: String) = if (lang == "en") "Restore Data" else "Pulihkan Data"
+    fun restoreConfirmDesc(lang: String) = if (lang == "en")
+        "Restoring will import all wallets, transactions, receipt photos, savings pots, and debts from the backup file into the app. Continue?"
+    else
+        "Memulihkan akan mengimpor seluruh dompet, transaksi, foto struk, pos tabungan, dan utang piutang dari file cadangan ke dalam aplikasi. Lanjutkan?"
+    fun restoringData(lang: String) = if (lang == "en") "Restoring data and photos..." else "Memulihkan data dan foto..."
+    fun backingUpData(lang: String) = if (lang == "en") "Creating backup archive..." else "Membuat arsip cadangan..."
 }

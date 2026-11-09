@@ -33,7 +33,8 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.File
+import com.example.core.backup.BackupArchiveManager
+import com.example.core.backup.BackupStats
 import com.example.core.settings.AppSettingsManager
 import java.util.Calendar
 
@@ -45,6 +46,7 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
     val repository = FinanceRepository(database, dao)
     val mediaManager = MediaManager(application)
     private val ocrScanner = ReceiptOcrScanner(application)
+    val backupArchiveManager = BackupArchiveManager(application, repository, settingsManager)
 
     // Privacy toggle state (sembunyikan / tampilkan nominal saldo)
     private val _isAmountHidden = MutableStateFlow(false)
@@ -52,6 +54,10 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
 
     fun toggleAmountVisibility() {
         _isAmountHidden.value = !_isAmountHidden.value
+    }
+
+    init {
+        refreshTemporaryLatestTransaction()
     }
 
     // Interval filter untuk Analisis: 0 = Bulan ini, 1 = Minggu ini, 2 = Semua
@@ -82,6 +88,43 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
     // All debts
     val debts: StateFlow<List<DebtEntity>> = repository.allDebts
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    // 30 most recent transactions for Dashboard sparkline trend (Lightweight entities, zero joins)
+    val recentTrendTransactions: StateFlow<List<TransactionEntity>> = repository.getRecentTransactions(30)
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    // Wadah temporary in-memory murni untuk 1 transaksi terbaru di Beranda (Zero DB table scan / zero lag)
+    private val _temporaryLatestTransaction = MutableStateFlow<TransactionDetail?>(null)
+    val latestTransaction: StateFlow<TransactionDetail?> = _temporaryLatestTransaction.asStateFlow()
+
+    fun refreshTemporaryLatestTransaction() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val tx = repository.getLatestSingleTransaction()
+            if (tx == null) {
+                _temporaryLatestTransaction.value = null
+                return@launch
+            }
+            val category = tx.categoryId?.let { repository.getCategoryById(it) }
+            val sourceAcc = tx.sourceAccountId?.let { repository.getAccountById(it) }
+            val destAcc = tx.destinationAccountId?.let { repository.getAccountById(it) }
+            val attachments = repository.getAttachmentsForTransactionOnce(tx.id)
+            _temporaryLatestTransaction.value = TransactionDetail(
+                id = tx.id,
+                type = tx.type,
+                amount = tx.amount,
+                category = category,
+                sourceAccount = sourceAcc,
+                destinationAccount = destAcc,
+                description = tx.description,
+                notes = tx.notes,
+                dateMillis = tx.dateMillis,
+                classification = tx.classification,
+                status = tx.status,
+                attachments = attachments
+            )
+        }
+    }
 
     // Transactions with joined details & attachments (Offloaded to background dispatcher)
     val transactions: StateFlow<List<TransactionDetail>> = combine(
@@ -174,7 +217,7 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
         onSuccess: () -> Unit = {}
     ) {
         viewModelScope.launch {
-            repository.recordExpense(
+            val txId = repository.recordExpense(
                 accountId = accountId,
                 amount = amount,
                 categoryId = categoryId,
@@ -182,6 +225,22 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
                 notes = notes,
                 dateMillis = dateMillis,
                 classification = classification,
+                attachments = attachments
+            )
+            val cat = categoryId?.let { cid -> categories.value.find { it.id == cid } }
+            val acc = accountsWithBalances.value.find { it.account.id == accountId }?.account
+            _temporaryLatestTransaction.value = TransactionDetail(
+                id = txId,
+                type = "EXPENSE",
+                amount = amount,
+                category = cat,
+                sourceAccount = acc,
+                destinationAccount = null,
+                description = description,
+                notes = notes,
+                dateMillis = dateMillis,
+                classification = classification,
+                status = "CONFIRMED",
                 attachments = attachments
             )
             onSuccess()
@@ -200,7 +259,7 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
         onSuccess: () -> Unit = {}
     ) {
         viewModelScope.launch {
-            repository.recordIncome(
+            val txId = repository.recordIncome(
                 accountId = accountId,
                 amount = amount,
                 categoryId = categoryId,
@@ -208,6 +267,22 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
                 notes = notes,
                 dateMillis = dateMillis,
                 classification = classification,
+                attachments = attachments
+            )
+            val cat = categoryId?.let { cid -> categories.value.find { it.id == cid } }
+            val acc = accountsWithBalances.value.find { it.account.id == accountId }?.account
+            _temporaryLatestTransaction.value = TransactionDetail(
+                id = txId,
+                type = "INCOME",
+                amount = amount,
+                category = cat,
+                sourceAccount = null,
+                destinationAccount = acc,
+                description = description,
+                notes = notes,
+                dateMillis = dateMillis,
+                classification = classification,
+                status = "CONFIRMED",
                 attachments = attachments
             )
             onSuccess()
@@ -230,13 +305,29 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
         }
         viewModelScope.launch {
             try {
-                repository.recordTransfer(
+                val txId = repository.recordTransfer(
                     fromAccountId = fromAccountId,
                     toAccountId = toAccountId,
                     amount = amount,
                     description = description,
                     notes = notes,
                     dateMillis = dateMillis
+                )
+                val fromAcc = accountsWithBalances.value.find { it.account.id == fromAccountId }?.account
+                val toAcc = accountsWithBalances.value.find { it.account.id == toAccountId }?.account
+                _temporaryLatestTransaction.value = TransactionDetail(
+                    id = txId,
+                    type = "TRANSFER",
+                    amount = amount,
+                    category = null,
+                    sourceAccount = fromAcc,
+                    destinationAccount = toAcc,
+                    description = description,
+                    notes = notes,
+                    dateMillis = dateMillis,
+                    classification = "PERSONAL",
+                    status = "CONFIRMED",
+                    attachments = emptyList()
                 )
                 onSuccess()
             } catch (e: Exception) {
@@ -262,6 +353,9 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
     fun deleteTransaction(txId: Long) {
         viewModelScope.launch {
             repository.deleteTransaction(txId)
+            if (_temporaryLatestTransaction.value?.id == txId) {
+                refreshTemporaryLatestTransaction()
+            }
         }
     }
 
@@ -448,6 +542,46 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
         root.put("exportedAt", System.currentTimeMillis())
         root.put("app", "Sangu Offline v1")
         return root.toString(2)
+    }
+
+    suspend fun exportFullBackup(uri: Uri): Result<BackupStats> {
+        val app = getApplication<Application>()
+        return try {
+            val outputStream = app.contentResolver.openOutputStream(uri)
+                ?: return Result.failure(Exception("Cannot open destination output stream"))
+            outputStream.use { out ->
+                backupArchiveManager.createBackupArchive(out)
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun importFullBackup(uri: Uri): Result<BackupStats> {
+        val app = getApplication<Application>()
+        return try {
+            val inputStream = app.contentResolver.openInputStream(uri)
+                ?: return Result.failure(Exception("Cannot open selected backup file"))
+            val result = inputStream.use { inp ->
+                backupArchiveManager.restoreBackupArchive(inp)
+            }
+            if (result.isSuccess) {
+                refreshTemporaryLatestTransaction()
+            }
+            result
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun importDataJson(jsonString: String): Result<Pair<Int, Int>> {
+        return try {
+            val result = repository.importBackupData(jsonString)
+            refreshTemporaryLatestTransaction()
+            Result.success(result)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
     }
 
     private fun getPeriodRange(periodIndex: Int): Pair<Long, Long> {
